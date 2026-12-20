@@ -21,6 +21,10 @@ export function makeDb(url = process.env.DATABASE_URL, dataDir = process.env.PGL
   }
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { PGlite } = require('@electric-sql/pglite') as typeof import('@electric-sql/pglite');
+  if (dataDir !== 'memory://') {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    (require('node:fs') as typeof import('node:fs')).mkdirSync(dataDir, { recursive: true });
+  }
   const client = dataDir === 'memory://' ? new PGlite() : new PGlite(dataDir);
   return drizzlePglite(client, { schema });
 }
