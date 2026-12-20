@@ -1,0 +1,40 @@
+{
+  "name": "taplist",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Orders from WhatsApp, organised. A storefront and live order inbox for small businesses in Cameroon.",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "lint": "next lint",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "tsx src/db/migrate.ts",
+    "db:seed": "tsx src/db/seed.ts",
+    "db:reset": "rm -rf .data && npm run db:migrate && npm run db:seed",
+    "e2e": "playwright test"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "0.3.16",
+    "bcryptjs": "3.0.3",
+    "drizzle-orm": "0.45.4",
+    "next": "15.5.31",
+    "pg": "8.23.1",
+    "react": "19.1.10",
+    "react-dom": "19.1.10",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "@types/pg": "8.23.1",
+    "@types/react": "19.1.17",
+    "@types/react-dom": "19.1.11",
+    "drizzle-kit": "0.31.11",
+    "tsx": "4.23.16",
+    "typescript": "5.9.3",
+    "vitest": "3.2.7"
+  }
+}
