@@ -33,7 +33,7 @@ npm test             # unit + integration tests against an in-memory Postgres
 Copy `.env.example` to `.env.local` to change settings.
 
 ## Deploy (Vercel + Supabase)
-1. Create a Supabase project in **Central EU (Frankfurt)**, close to Cameroon and to the app's Vercel region (`fra1`, set in `vercel.json`).
+1. Create a Supabase project in Europe (this one runs in **West EU, Ireland**). The app runs next to it in Vercel's Dublin region (`dub1`, set in `vercel.json`); keep the two in the same place.
 2. In Supabase, **Connect → Transaction pooler**: copy the URI (port 6543) and put your database password in it.
 3. Import this repo on Vercel and add the environment variables `DATABASE_URL` (that URI) and `PAYMENTS_PROVIDER=sandbox`. Optional: `APP_URL` once you know the site address.
 4. Vercel runs `vercel-build`, which applies the migrations, then builds.
