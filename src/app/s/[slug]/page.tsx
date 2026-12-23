@@ -2,6 +2,8 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { publicMenu, shopBySlug } from '@/lib/shopdata';
 import { Storefront } from './Storefront';
+import { db } from '@/db';
+import { DEMO_SLUG, refreshDemoOrders } from '@/db/seed';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,7 +14,9 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 }
 
 export default async function ShopPage({ params }: { params: Promise<{ slug: string }> }) {
-  const shop = await shopBySlug((await params).slug);
+  const { slug } = await params;
+  let shop = await shopBySlug(slug);
+  if (!shop && slug === DEMO_SLUG) { await refreshDemoOrders(db()); shop = await shopBySlug(slug); }  // first visit on a fresh database
   if (!shop) notFound();
   const menu = await publicMenu(shop.id);
   return <Storefront

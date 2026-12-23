@@ -33,9 +33,10 @@ npm test             # unit + integration tests against an in-memory Postgres
 Copy `.env.example` to `.env.local` to change settings.
 
 ## Deploy (Vercel + Supabase)
-1. Create a Supabase project and copy its Postgres connection string.
-2. Import this repo on Vercel. Set `DATABASE_URL`, `APP_URL` (your Vercel URL) and `PAYMENTS_PROVIDER=sandbox`.
-3. Vercel runs `vercel-build`, which applies the migrations and builds.
-4. Optional: run `DATABASE_URL=... npm run db:seed` once to create the demo shop.
+1. Create a Supabase project in **Central EU (Frankfurt)**, close to Cameroon and to the app's Vercel region (`fra1`, set in `vercel.json`).
+2. In Supabase, **Connect → Transaction pooler**: copy the URI (port 6543) and put your database password in it.
+3. Import this repo on Vercel and add the environment variables `DATABASE_URL` (that URI) and `PAYMENTS_PROVIDER=sandbox`. Optional: `APP_URL` once you know the site address.
+4. Vercel runs `vercel-build`, which applies the migrations, then builds.
+5. The demo shop creates itself on its first visit (`/s/molyko-kitchen` or "Open the owner app").
 
 Photos in the demo shop are from the Molyko Kitchen concept site (credited there).

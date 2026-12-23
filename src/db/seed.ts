@@ -1,8 +1,8 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import bcrypt from 'bcryptjs';
 import { makeDb, type DB } from './index';
-import { menuItems, orders, shops, users } from './schema';
-import { advanceOrder, placeOrder } from '@/lib/orders';
+import { menuItems, orderItems, orders, shops, users } from './schema';
+import { normalisePhone } from '@/lib/phone';
 import { token } from '@/lib/ids';
 
 export const DEMO_PHONE = '237670000001';
@@ -55,37 +55,54 @@ export async function refreshDemoOrders(db: DB, force = false) {
   let seed = 7;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const pick = <T,>(a: T[]) => a[Math.floor(rnd() * a.length)];
-  const basket = () => Array.from({ length: 1 + Math.floor(rnd() * 2) }, () => ({ id: pick(menu).id, qty: 1 + Math.floor(rnd() * 3) }));
+  const basket = () => {
+    const m = new Map<string, number>();
+    for (let k = 0, n = 1 + Math.floor(rnd() * 2); k < n; k++) { const it = pick(menu); m.set(it.id, (m.get(it.id) ?? 0) + 1 + Math.floor(rnd() * 3)); }
+    return [...m].map(([id, qty]) => ({ id, qty }));
+  };
 
-  const at = async (id: string, when: Date, patch: Partial<typeof orders.$inferInsert> = {}) =>
-    db.update(orders).set({ createdAt: when, ...patch }).where(eq(orders.id, id));
+  // Build the whole week in memory, then write it in two inserts: fast even on a
+  // serverless function talking to a database in another building.
+  type Row = typeof orders.$inferInsert & { lines: { id: string; qty: number }[] };
+  const rows: Row[] = [];
+  const add = (r: Omit<Row, 'shopId' | 'number' | 'publicToken' | 'total'>) => rows.push({ ...r, shopId: shop.id, number: 0, publicToken: token(18), total: 0 });
+  const byId = new Map(menu.map(m => [m.id, m]));
 
   // the past week, finished and paid
   for (let d = 7; d >= 0; d--) {
     const n = d === 0 ? 15 : 7 + Math.floor(rnd() * 5);      // a good day today
     for (let i = 0; i < n; i++) {
       const [name, phone] = pick(PEOPLE);
-      const { order } = await placeOrder(db, shop.id, { customerName: name, customerPhone: phone, items: basket() });
       const when = d === 0 ? new Date(Date.now() - (35 + i * 14) * 60e3) : new Date(Date.now() - d * 864e5 - (1 + rnd() * 8) * 3600e3);
-      for (let s = 0; s < 3; s++) await advanceOrder(db, shop.id, order.id, { paidWith: rnd() > 0.45 ? 'momo' : 'cash' });
-      await at(order.id, when, { paidAt: new Date(when.getTime() + 25 * 60e3), doneAt: new Date(when.getTime() + 25 * 60e3) });
+      const done = new Date(when.getTime() + 25 * 60e3);
+      add({ customerName: name, customerPhone: normalisePhone(phone)!, lines: basket(), status: 'done', paymentStatus: 'paid',
+        paidWith: rnd() > 0.45 ? 'momo' : 'cash', readyInMinutes: 20, createdAt: when, acceptedAt: when, readyAt: done, doneAt: done, paidAt: done });
     }
   }
   // live right now
-  const liveOrders: { who: [string, string]; items: { id: string; qty: number }[]; mins: number; to: number; note?: string; delivery?: string }[] = [
-    { who: PEOPLE[0], items: [{ id: menu[3].id, qty: 1 }, { id: menu[4].id, qty: 3 }], mins: 3, to: 0, note: 'Less pepper please, I\'ll come at 1:30' },
-    { who: PEOPLE[1], items: [{ id: menu[0].id, qty: 2 }], mins: 7, to: 0, note: 'Is it ready? I\'m at the gate' },
-    { who: PEOPLE[2], items: [{ id: menu[1].id, qty: 2 }, { id: menu[6].id, qty: 2 }], mins: 14, to: 1, delivery: 'Bonduma, near the junction' },
-    { who: PEOPLE[3], items: [{ id: menu[2].id, qty: 1 }], mins: 24, to: 2 },
+  const waiting: { who: [string, string]; lines: { id: string; qty: number }[]; mins: number; status: 'new' | 'cooking' | 'ready'; note?: string; delivery?: string }[] = [
+    { who: PEOPLE[3], lines: [{ id: menu[2].id, qty: 1 }], mins: 24, status: 'ready' },
+    { who: PEOPLE[2], lines: [{ id: menu[1].id, qty: 2 }, { id: menu[6].id, qty: 2 }], mins: 14, status: 'cooking', delivery: 'Bonduma, near the junction' },
+    { who: PEOPLE[1], lines: [{ id: menu[0].id, qty: 2 }], mins: 7, status: 'new', note: 'Is it ready? I\'m at the gate' },
+    { who: PEOPLE[0], lines: [{ id: menu[3].id, qty: 1 }, { id: menu[4].id, qty: 3 }], mins: 3, status: 'new', note: 'Less pepper please, I\'ll come at 1:30' },
   ];
-  for (const l of liveOrders) {
-    const { order } = await placeOrder(db, shop.id, {
-      customerName: l.who[0], customerPhone: l.who[1], items: l.items, note: l.note ?? '',
-      fulfilment: l.delivery ? 'delivery' : 'pickup', address: l.delivery ?? '',
-    });
-    for (let s = 0; s < l.to; s++) await advanceOrder(db, shop.id, order.id, { readyInMinutes: 20 });
-    await at(order.id, new Date(Date.now() - l.mins * 60e3));
+  for (const l of waiting) {
+    const when = new Date(Date.now() - l.mins * 60e3);
+    add({ customerName: l.who[0], customerPhone: normalisePhone(l.who[1])!, lines: l.lines, status: l.status, note: l.note ?? '',
+      fulfilment: l.delivery ? 'delivery' : 'pickup', address: l.delivery ?? '', createdAt: when,
+      acceptedAt: l.status === 'new' ? null : when, readyInMinutes: l.status === 'new' ? null : 20, readyAt: l.status === 'ready' ? when : null });
   }
+
+  rows.sort((a, b) => a.createdAt!.getTime() - b.createdAt!.getTime());
+  rows.forEach((r, i) => { r.number = i + 1; r.total = r.lines.reduce((t, l) => t + byId.get(l.id)!.price * l.qty, 0); });
+  await db.transaction(async tx => {
+    const inserted = await tx.insert(orders).values(rows.map(({ lines: _l, ...o }) => o)).returning({ id: orders.id, number: orders.number });
+    const idByNumber = new Map(inserted.map(o => [o.number, o.id]));
+    await tx.insert(orderItems).values(rows.flatMap(r => r.lines.map(l => {
+      const m = byId.get(l.id)!;
+      return { orderId: idByNumber.get(r.number)!, menuItemId: m.id, name: m.name, unitPrice: m.price, qty: l.qty };
+    })));
+  });
   return shop;
 }
 
