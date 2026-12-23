@@ -44,10 +44,10 @@ export async function ensureDemoShop(db: DB) {
  * seven days, and a few live ones waiting. Only resets when the demo has gone stale,
  * so two visitors at once don't wipe each other's clicks.
  */
-export async function refreshDemoOrders(db: DB, force = false) {
+export async function refreshDemoOrders(db: DB, force = false, now = Date.now()) {
   const { shop } = await ensureDemoShop(db);
   const live = await db.select().from(orders).where(and(eq(orders.shopId, shop.id), inArray(orders.status, ['new', 'cooking', 'ready'])));
-  const stale = !live.length || live.every(o => Date.now() - o.createdAt.getTime() > 2 * 3600e3);
+  const stale = !live.length || live.every(o => now - o.createdAt.getTime() > 2 * 3600e3);
   if (!force && !stale) return shop;
 
   await db.delete(orders).where(eq(orders.shopId, shop.id));
@@ -70,10 +70,13 @@ export async function refreshDemoOrders(db: DB, force = false) {
 
   // the past week, finished and paid
   for (let d = 7; d >= 0; d--) {
-    const n = d === 0 ? 15 : 7 + Math.floor(rnd() * 5);      // a good day today
+    const n = d === 0 ? 15 : d === 7 ? 12 : 7 + Math.floor(rnd() * 5);      // a good day today, a little better than last week
     for (let i = 0; i < n; i++) {
       const [name, phone] = pick(PEOPLE);
-      const when = d === 0 ? new Date(Date.now() - (35 + i * 14) * 60e3) : new Date(Date.now() - d * 864e5 - (1 + rnd() * 8) * 3600e3);
+      // today and the same day last week follow the same rhythm, so "on last week" compares like with like
+      const when = d === 0 ? new Date(now - (35 + i * 14) * 60e3)
+        : d === 7 ? new Date(now - 7 * 864e5 - (40 + i * 18) * 60e3)
+        : new Date(now - d * 864e5 - (1 + rnd() * 8) * 3600e3);
       const done = new Date(when.getTime() + 25 * 60e3);
       add({ customerName: name, customerPhone: normalisePhone(phone)!, lines: basket(), status: 'done', paymentStatus: 'paid',
         paidWith: rnd() > 0.45 ? 'momo' : 'cash', readyInMinutes: 20, createdAt: when, acceptedAt: when, readyAt: done, doneAt: done, paidAt: done });
@@ -87,7 +90,7 @@ export async function refreshDemoOrders(db: DB, force = false) {
     { who: PEOPLE[0], lines: [{ id: menu[3].id, qty: 1 }, { id: menu[4].id, qty: 3 }], mins: 3, status: 'new', note: 'Less pepper please, I\'ll come at 1:30' },
   ];
   for (const l of waiting) {
-    const when = new Date(Date.now() - l.mins * 60e3);
+    const when = new Date(now - l.mins * 60e3);
     add({ customerName: l.who[0], customerPhone: normalisePhone(l.who[1])!, lines: l.lines, status: l.status, note: l.note ?? '',
       fulfilment: l.delivery ? 'delivery' : 'pickup', address: l.delivery ?? '', createdAt: when,
       acceptedAt: l.status === 'new' ? null : when, readyInMinutes: l.status === 'new' ? null : 20, readyAt: l.status === 'ready' ? when : null });
